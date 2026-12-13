@@ -1,0 +1,1 @@
+ALTER TABLE `finance_settings` ADD `hidden_cost_monthly` integer DEFAULT 0 NOT NULL;

@@ -128,7 +128,7 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
       const settings = {
         targetMonthlyProfit: settingsRow?.targetMonthlyProfit ?? 0,
         operatingDaysPerMonth: Math.max(1, settingsRow?.operatingDaysPerMonth ?? 26),
-        hiddenCostRateBps: Math.max(0, settingsRow?.hiddenCostRateBps ?? 0),
+        hiddenCostMonthly: Math.max(0, settingsRow?.hiddenCostMonthly ?? 0),
       };
 
       const ordersInMonth = paidOrders.filter((order) => {
@@ -232,9 +232,9 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
         }
       }
 
-      const hiddenCostBuffer = Math.round((netRevenue * settings.hiddenCostRateBps) / 10000);
-      const baseExpenses = fixedExpenses + oneTimeExpenses;
-      const totalExpenses = baseExpenses + hiddenCostBuffer;
+      const hiddenCostBuffer = settings.hiddenCostMonthly;
+      const baseExpenses = fixedExpenses + oneTimeExpenses + hiddenCostBuffer;
+      const totalExpenses = baseExpenses;
 
       const grossProfit = netRevenue - cogs;
       const grossMarginPct = netRevenue > 0 ? round1((grossProfit / netRevenue) * 100) : 0;
@@ -289,8 +289,7 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
       }
 
       const cogsRatio = avgSellingPrice > 0 ? avgCogsPerCup / avgSellingPrice : 0;
-      const hiddenRatio = settings.hiddenCostRateBps / 10000;
-      const contributionRatio = Math.max(0, 1 - cogsRatio - hiddenRatio);
+      const contributionRatio = Math.max(0, 1 - cogsRatio);
       const avgContributionPerCup = Math.max(0, Math.round(avgSellingPrice * contributionRatio));
 
       const operatingDays = settings.operatingDaysPerMonth;
@@ -575,10 +574,10 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
       typeof data.operatingDaysPerMonth === "number"
         ? data.operatingDaysPerMonth
         : Number(data.operatingDaysPerMonth ?? 26);
-    const rawHiddenBps =
-      typeof data.hiddenCostRateBps === "number"
-        ? data.hiddenCostRateBps
-        : Number(data.hiddenCostRateBps ?? 0);
+    const rawHiddenMonthly =
+      typeof data.hiddenCostMonthly === "number"
+        ? data.hiddenCostMonthly
+        : Number(data.hiddenCostMonthly ?? 0);
 
     if (!Number.isFinite(rawTarget) || rawTarget < 0) {
       return c.json({ error: "targetMonthlyProfit must be a non-negative number" }, 400);
@@ -586,13 +585,13 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
     if (!Number.isFinite(rawDays) || rawDays < 1 || rawDays > 31) {
       return c.json({ error: "operatingDaysPerMonth must be between 1 and 31" }, 400);
     }
-    if (!Number.isFinite(rawHiddenBps) || rawHiddenBps < 0 || rawHiddenBps > 5000) {
-      return c.json({ error: "hiddenCostRateBps must be between 0 and 5000" }, 400);
+    if (!Number.isFinite(rawHiddenMonthly) || rawHiddenMonthly < 0) {
+      return c.json({ error: "hiddenCostMonthly must be a non-negative number" }, 400);
     }
 
     const targetMonthlyProfit = Math.round(rawTarget);
     const operatingDaysPerMonth = Math.round(rawDays);
-    const hiddenCostRateBps = Math.round(rawHiddenBps);
+    const hiddenCostMonthly = Math.round(rawHiddenMonthly);
 
     try {
       const db = getDb(c.env);
@@ -608,7 +607,7 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
           .set({
             targetMonthlyProfit,
             operatingDaysPerMonth,
-            hiddenCostRateBps,
+            hiddenCostMonthly,
             updatedAt: now,
           })
           .where(eq(financeSettings.id, "default"))
@@ -622,7 +621,8 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
           id: "default",
           targetMonthlyProfit,
           operatingDaysPerMonth,
-          hiddenCostRateBps,
+          hiddenCostRateBps: 0,
+          hiddenCostMonthly,
           updatedAt: now,
         })
         .returning();

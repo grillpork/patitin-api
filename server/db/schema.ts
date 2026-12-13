@@ -163,6 +163,7 @@ export const financeSettings = sqliteTable("finance_settings", {
   targetMonthlyProfit: integer("target_monthly_profit").notNull().default(0),
   operatingDaysPerMonth: integer("operating_days_per_month").notNull().default(26),
   hiddenCostRateBps: integer("hidden_cost_rate_bps").notNull().default(0),
+  hiddenCostMonthly: integer("hidden_cost_monthly").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp" })
     .notNull()
     .$defaultFn(() => new Date()),
