@@ -29,15 +29,34 @@ const VALID_EXPENSE_FREQUENCIES: readonly ExpenseFrequency[] = ["monthly", "one_
 
 const MONTH_KEY_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-function getCurrentBangkokMonthKey(): string {
+function getCurrentBangkokDateInfo(): { monthKey: string; day: number } {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Bangkok",
     year: "numeric",
     month: "2-digit",
+    day: "2-digit",
   }).formatToParts(new Date());
   const year = parts.find((p) => p.type === "year")?.value ?? "2026";
   const month = parts.find((p) => p.type === "month")?.value ?? "01";
-  return `${year}-${month}`;
+  const day = Number(parts.find((p) => p.type === "day")?.value ?? "1");
+  return { monthKey: `${year}-${month}`, day };
+}
+
+function getCurrentBangkokMonthKey(): string {
+  return getCurrentBangkokDateInfo().monthKey;
+}
+
+function getBangkokDayOfMonth(date: Date): number {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    day: "2-digit",
+  }).formatToParts(date);
+  return Number(parts.find((p) => p.type === "day")?.value ?? "1");
+}
+
+function getDaysInMonth(monthKey: string): number {
+  const [yearStr, monthStr] = monthKey.split("-");
+  return new Date(Number(yearStr), Number(monthStr), 0).getDate();
 }
 
 function getMonthBounds(monthKey: string): { start: Date; end: Date } {
@@ -144,11 +163,39 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
 
       let grossRevenue = 0;
       let vatTotal = 0;
+      const dailyNetRevMap = new Map<number, number>();
       for (const order of ordersInMonth) {
         grossRevenue += order.total;
         vatTotal += order.tax;
+        const orderDay = getBangkokDayOfMonth(order.paidAt ?? order.createdAt);
+        const orderNet = order.total - order.tax;
+        dailyNetRevMap.set(orderDay, (dailyNetRevMap.get(orderDay) ?? 0) + orderNet);
       }
       const netRevenue = grossRevenue - vatTotal;
+
+      const daysInMonth = getDaysInMonth(month);
+      const todayInfo = getCurrentBangkokDateInfo();
+      const maxActiveDay =
+        month === todayInfo.monthKey
+          ? todayInfo.day
+          : month < todayInfo.monthKey
+            ? daysInMonth
+            : 0;
+      let runningNetRevenue = 0;
+      const dailySeries = Array.from({ length: daysInMonth }, (_, idx) => {
+        const day = idx + 1;
+        const dayRev = dailyNetRevMap.get(day) ?? 0;
+        const isPastOrToday = day <= maxActiveDay;
+        if (isPastOrToday) {
+          runningNetRevenue += dayRev;
+        }
+        return {
+          date: `${month}-${String(day).padStart(2, "0")}`,
+          day,
+          dailyNetRevenue: dayRev,
+          cumulativeNetRevenue: isPastOrToday ? runningNetRevenue : null,
+        };
+      });
 
       let totalCupsSold = 0;
       let cogs = 0;
@@ -317,6 +364,7 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
         settings,
         expenses: applicableExpenses,
         menuProfitability,
+        dailySeries,
       });
     } catch (error) {
       console.error(
