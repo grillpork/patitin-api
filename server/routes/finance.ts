@@ -588,4 +588,55 @@ export const financeRoute = new Hono<{ Bindings: Env }>()
       );
       return c.json({ error: "Failed to save finance settings" }, 500);
     }
+  })
+  .patch("/menu-prices", async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON payload" }, 400);
+    }
+
+    if (!body || typeof body !== "object") {
+      return c.json({ error: "Invalid request body" }, 400);
+    }
+
+    const rawUpdates = (body as { updates?: unknown }).updates;
+    if (!Array.isArray(rawUpdates) || rawUpdates.length === 0) {
+      return c.json({ error: "updates array is required" }, 400);
+    }
+
+    const updates: { productId: string; price: number }[] = [];
+    for (const item of rawUpdates) {
+      if (!item || typeof item !== "object") {
+        return c.json({ error: "Invalid price update item" }, 400);
+      }
+      const rec = item as Record<string, unknown>;
+      const productId = typeof rec.productId === "string" ? rec.productId.trim() : "";
+      const price = Number(rec.price);
+      if (!productId || !Number.isFinite(price) || price < 0) {
+        return c.json({ error: "Each update requires productId and non-negative price" }, 400);
+      }
+      updates.push({ productId, price: Math.round(price) });
+    }
+
+    try {
+      const db = getDb(c.env);
+      const now = new Date();
+      for (const item of updates) {
+        await db
+          .update(products)
+          .set({ price: item.price, updatedAt: now })
+          .where(eq(products.id, item.productId));
+      }
+      return c.json({ ok: true, updatedCount: updates.length });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          message: "failed to update menu prices",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return c.json({ error: "Failed to update menu prices" }, 500);
+    }
   });
