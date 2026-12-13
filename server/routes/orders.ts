@@ -17,7 +17,6 @@ import {
   restoreStockForVoidedOrder,
 } from "../lib/stockDeduction";
 
-const TAX_RATE = 0.07;
 const ALLOWED_CREATE_STATUSES = new Set<OrderStatus>(["paid", "open"]);
 const ALLOWED_ORDER_TYPES = new Set<OrderTypeValue>([
   "dine-in",
@@ -239,9 +238,8 @@ export const ordersRoute = new Hono<{ Bindings: Env }>()
 
       const subtotal = lineRecords.reduce((sum, line) => sum + line.lineTotal, 0);
       const discount = Math.min(rawDiscount, subtotal);
-      const taxable = Math.max(0, subtotal - discount);
-      const tax = Math.round(taxable * TAX_RATE);
-      const total = taxable + tax;
+      const total = Math.max(0, subtotal - discount);
+      const tax = Math.round((total * 7) / 107);
 
       let receivedAmount: number | null = null;
       let changeAmount: number | null = null;
