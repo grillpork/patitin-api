@@ -15,6 +15,16 @@ export type IngredientCategory =
   | "packaging"
   | "other";
 export type StockMovementType = "in" | "out" | "adjust";
+export type ExpenseCategory =
+  | "rent"
+  | "utilities"
+  | "labor"
+  | "delivery_gp"
+  | "marketing"
+  | "equipment"
+  | "hidden"
+  | "other";
+export type ExpenseFrequency = "monthly" | "one_time";
 
 export const productCategories = sqliteTable("product_categories", {
   id: text("id").primaryKey(),
@@ -132,6 +142,32 @@ export const productRecipes = sqliteTable("product_recipes", {
     .$defaultFn(() => new Date()),
 });
 
+export const expenses = sqliteTable("expenses", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  category: text("category").$type<ExpenseCategory>().notNull().default("other"),
+  frequency: text("frequency").$type<ExpenseFrequency>().notNull().default("monthly"),
+  amount: integer("amount").notNull().default(0),
+  monthKey: text("month_key").notNull(),
+  note: text("note"),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const financeSettings = sqliteTable("finance_settings", {
+  id: text("id").primaryKey(),
+  targetMonthlyProfit: integer("target_monthly_profit").notNull().default(0),
+  operatingDaysPerMonth: integer("operating_days_per_month").notNull().default(26),
+  hiddenCostRateBps: integer("hidden_cost_rate_bps").notNull().default(0),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export type ProductCategory = typeof productCategories.$inferSelect;
 export type NewProductCategory = typeof productCategories.$inferInsert;
 export type Product = typeof products.$inferSelect;
@@ -141,3 +177,5 @@ export type OrderItemRecord = typeof orderItems.$inferSelect;
 export type IngredientRecord = typeof ingredients.$inferSelect;
 export type StockMovementRecord = typeof stockMovements.$inferSelect;
 export type ProductRecipeRecord = typeof productRecipes.$inferSelect;
+export type ExpenseRecord = typeof expenses.$inferSelect;
+export type FinanceSettingsRecord = typeof financeSettings.$inferSelect;

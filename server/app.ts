@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { categoriesRoute } from "./routes/categories";
+import { financeRoute } from "./routes/finance";
 import { ingredientsRoute } from "./routes/ingredients";
 import { ordersRoute } from "./routes/orders";
 import { productsRoute } from "./routes/products";
@@ -19,6 +20,7 @@ export const app = new Hono<{ Bindings: Env }>()
   )
   .get("/health", (c) => c.json({ ok: true }))
   .route("/categories", categoriesRoute)
+  .route("/finance", financeRoute)
   .route("/ingredients", ingredientsRoute)
   .route("/orders", ordersRoute)
   .route("/products", productsRoute)

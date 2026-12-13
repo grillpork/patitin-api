@@ -78,6 +78,13 @@
       "when": 1797131100271,
       "tag": "0010_absent_slayback",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797146299570,
+      "tag": "0011_exotic_vision",
+      "breakpoints": true
     }
   ]
 }
