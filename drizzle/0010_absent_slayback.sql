@@ -1,0 +1,1 @@
+ALTER TABLE `product_categories` ADD `kind` text DEFAULT 'drink' NOT NULL;

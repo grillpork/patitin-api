@@ -1,0 +1,1 @@
+ALTER TABLE `ingredients` ADD `category` text DEFAULT 'other' NOT NULL;

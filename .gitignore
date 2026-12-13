@@ -1,0 +1,9 @@
+/node_modules
+.DS_Store
+*.pem
+.env*
+!.env.example
+.wrangler
+.dev.vars
+*.tsbuildinfo
+/public/uploads/
