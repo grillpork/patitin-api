@@ -25,6 +25,8 @@ export type ExpenseCategory =
   | "hidden"
   | "other";
 export type ExpenseFrequency = "monthly" | "one_time";
+export type StockReceiptStatus = "draft" | "confirmed" | "cancelled";
+export type ReceiptVatMode = "none" | "included" | "excluded";
 
 export const productCategories = sqliteTable("product_categories", {
   id: text("id").primaryKey(),
@@ -169,6 +171,51 @@ export const financeSettings = sqliteTable("finance_settings", {
     .$defaultFn(() => new Date()),
 });
 
+export const stockReceipts = sqliteTable("stock_receipts", {
+  id: text("id").primaryKey(),
+  receiptNumber: text("receipt_number").notNull().unique(),
+  status: text("status").$type<StockReceiptStatus>().notNull().default("draft"),
+  documentDate: text("document_date").notNull(),
+  supplierName: text("supplier_name").notNull(),
+  referenceNo: text("reference_no"),
+  attachmentUrl: text("attachment_url"),
+  subtotal: integer("subtotal").notNull().default(0),
+  discount: integer("discount").notNull().default(0),
+  shippingCost: integer("shipping_cost").notNull().default(0),
+  otherCost: integer("other_cost").notNull().default(0),
+  vatMode: text("vat_mode").$type<ReceiptVatMode>().notNull().default("included"),
+  vatRate: integer("vat_rate").notNull().default(7),
+  vatAmount: integer("vat_amount").notNull().default(0),
+  grandTotal: integer("grand_total").notNull().default(0),
+  note: text("note"),
+  confirmedAt: integer("confirmed_at", { mode: "timestamp" }),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const stockReceiptItems = sqliteTable("stock_receipt_items", {
+  id: text("id").primaryKey(),
+  receiptId: text("receipt_id")
+    .notNull()
+    .references(() => stockReceipts.id, { onDelete: "cascade" }),
+  ingredientId: text("ingredient_id").references(() => ingredients.id, {
+    onDelete: "set null",
+  }),
+  itemName: text("item_name").notNull(),
+  quantity: real("quantity").notNull(),
+  unit: text("unit").notNull(),
+  unitPrice: integer("unit_price").notNull().default(0),
+  discount: integer("discount").notNull().default(0),
+  lineTotal: integer("line_total").notNull().default(0),
+  lotNo: text("lot_no"),
+  expiryDate: text("expiry_date"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
 export type ProductCategory = typeof productCategories.$inferSelect;
 export type NewProductCategory = typeof productCategories.$inferInsert;
 export type Product = typeof products.$inferSelect;
@@ -180,3 +227,5 @@ export type StockMovementRecord = typeof stockMovements.$inferSelect;
 export type ProductRecipeRecord = typeof productRecipes.$inferSelect;
 export type ExpenseRecord = typeof expenses.$inferSelect;
 export type FinanceSettingsRecord = typeof financeSettings.$inferSelect;
+export type StockReceiptRecord = typeof stockReceipts.$inferSelect;
+export type StockReceiptItemRecord = typeof stockReceiptItems.$inferSelect;

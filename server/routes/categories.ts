@@ -1,7 +1,11 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb } from "../db";
-import { productCategories, type CategoryKind } from "../db/schema";
+import {
+  productCategories,
+  products,
+  type CategoryKind,
+} from "../db/schema";
 
 const ALLOWED_KINDS = new Set<CategoryKind>(["drink", "food"]);
 
@@ -197,6 +201,11 @@ export const categoriesRoute = new Hono<{ Bindings: Env }>()
       if (existing.length === 0) {
         return c.json({ error: "Category not found" }, 404);
       }
+
+      await db
+        .update(products)
+        .set({ categoryId: null, updatedAt: new Date() })
+        .where(eq(products.categoryId, id));
 
       await db.delete(productCategories).where(eq(productCategories.id, id));
       return c.json({ deletedId: id });

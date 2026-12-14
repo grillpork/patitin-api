@@ -5,6 +5,7 @@ import { financeRoute } from "./routes/finance";
 import { ingredientsRoute } from "./routes/ingredients";
 import { ordersRoute } from "./routes/orders";
 import { productsRoute } from "./routes/products";
+import { receivingRoute } from "./routes/receiving";
 import { recipesRoute } from "./routes/recipes";
 import { uploadsRoute } from "./routes/uploads";
 
@@ -24,6 +25,7 @@ export const app = new Hono<{ Bindings: Env }>()
   .route("/ingredients", ingredientsRoute)
   .route("/orders", ordersRoute)
   .route("/products", productsRoute)
+  .route("/receiving", receivingRoute)
   .route("/recipes", recipesRoute)
   .route("/uploads", uploadsRoute);
 
