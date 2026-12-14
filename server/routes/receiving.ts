@@ -6,6 +6,7 @@ import {
   stockMovements,
   stockReceiptItems,
   stockReceipts,
+  suppliers,
   type ReceiptVatMode,
 } from "../db/schema";
 
@@ -260,7 +261,120 @@ async function reverseStockInForReceipt(
   }
 }
 
+async function ensureSupplierExists(
+  db: ReturnType<typeof getDb>,
+  rawName: string,
+) {
+  const name = rawName.trim();
+  if (!name) return;
+  const existing = await db.select({ name: suppliers.name }).from(suppliers);
+  const normalized = name.toLowerCase();
+  if (existing.some((row) => row.name.trim().toLowerCase() === normalized)) {
+    return;
+  }
+  const now = new Date();
+  await db
+    .insert(suppliers)
+    .values({
+      id: crypto.randomUUID(),
+      name,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+}
+
 export const receivingRoute = new Hono<{ Bindings: Env }>()
+  .get("/suppliers", async (c) => {
+    try {
+      const db = getDb(c.env);
+      const [savedSuppliers, receiptSuppliers] = await Promise.all([
+        db.select().from(suppliers).orderBy(asc(suppliers.name)),
+        db.select({ supplierName: stockReceipts.supplierName }).from(stockReceipts),
+      ]);
+
+      const seen = new Set<string>();
+      const list: { id: string; name: string }[] = [];
+
+      for (const row of savedSuppliers) {
+        const trimmed = row.name.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push({ id: row.id, name: trimmed });
+      }
+
+      for (const row of receiptSuppliers) {
+        const trimmed = row.supplierName.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push({ id: `receipt:${key}`, name: trimmed });
+      }
+
+      list.sort((a, b) => a.name.localeCompare(b.name, "th"));
+
+      return c.json({ suppliers: list });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          message: "failed to list suppliers",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return c.json({ error: "Failed to load suppliers" }, 500);
+    }
+  })
+  .post("/suppliers", async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON payload" }, 400);
+    }
+
+    const rawName =
+      body && typeof body === "object" && "name" in body && typeof body.name === "string"
+        ? body.name.trim()
+        : "";
+    if (!rawName) {
+      return c.json({ error: "Supplier name is required" }, 400);
+    }
+
+    try {
+      const db = getDb(c.env);
+      const existing = await db.select().from(suppliers);
+      const duplicate = existing.find(
+        (row) => row.name.trim().toLowerCase() === rawName.toLowerCase(),
+      );
+      if (duplicate) {
+        return c.json({ error: "Supplier already exists", supplier: duplicate }, 409);
+      }
+
+      const now = new Date();
+      const [created] = await db
+        .insert(suppliers)
+        .values({
+          id: crypto.randomUUID(),
+          name: rawName,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      return c.json({ supplier: { id: created.id, name: created.name } }, 201);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          message: "failed to create supplier",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return c.json({ error: "Failed to create supplier" }, 500);
+    }
+  })
   .get("/", async (c) => {
     try {
       const db = getDb(c.env);
@@ -393,6 +507,7 @@ export const receivingRoute = new Hono<{ Bindings: Env }>()
       }));
 
       await db.insert(stockReceiptItems).values(itemRows);
+      await ensureSupplierExists(db, payload.supplierName);
 
       if (payload.confirm) {
         await applyStockInForReceipt(db, receiptNumber, itemRows);
@@ -496,6 +611,7 @@ export const receivingRoute = new Hono<{ Bindings: Env }>()
       }));
 
       await db.insert(stockReceiptItems).values(itemRows);
+      await ensureSupplierExists(db, payload.supplierName);
 
       if (payload.confirm) {
         await applyStockInForReceipt(db, existing.receiptNumber, itemRows);

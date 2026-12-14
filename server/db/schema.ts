@@ -171,6 +171,17 @@ export const financeSettings = sqliteTable("finance_settings", {
     .$defaultFn(() => new Date()),
 });
 
+export const suppliers = sqliteTable("suppliers", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const stockReceipts = sqliteTable("stock_receipts", {
   id: text("id").primaryKey(),
   receiptNumber: text("receipt_number").notNull().unique(),
@@ -227,5 +238,6 @@ export type StockMovementRecord = typeof stockMovements.$inferSelect;
 export type ProductRecipeRecord = typeof productRecipes.$inferSelect;
 export type ExpenseRecord = typeof expenses.$inferSelect;
 export type FinanceSettingsRecord = typeof financeSettings.$inferSelect;
+export type SupplierRecord = typeof suppliers.$inferSelect;
 export type StockReceiptRecord = typeof stockReceipts.$inferSelect;
 export type StockReceiptItemRecord = typeof stockReceiptItems.$inferSelect;
