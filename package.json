@@ -10,16 +10,20 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "bun --bun drizzle-kit generate",
     "db:migrate": "bun --bun drizzle-kit migrate",
-    "db:migrate:local": "wrangler d1 migrations apply patitin-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply patitin-db --remote"
+    "db:push": "bun --bun drizzle-kit push",
+    "db:seed": "bun run server/db/seed.ts",
+    "db:studio": "bun --bun drizzle-kit studio"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.2"
   },
   "devDependencies": {
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
+    "pg": "^8.23.1",
     "typescript": "^5",
     "wrangler": "^4.173.1"
   },

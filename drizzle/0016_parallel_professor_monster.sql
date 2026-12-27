@@ -1,0 +1,1 @@
+ALTER TABLE `stock_receipt_items` ADD `conversion_factor` real DEFAULT 1 NOT NULL;

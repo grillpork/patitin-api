@@ -7,3 +7,4 @@
 .dev.vars
 *.tsbuildinfo
 /public/uploads/
+/backups/

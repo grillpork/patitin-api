@@ -7,6 +7,7 @@ import {
   stockReceiptItems,
   stockReceipts,
   suppliers,
+  type ReceiptMeta,
   type ReceiptVatMode,
 } from "../db/schema";
 
@@ -14,9 +15,12 @@ const VALID_VAT_MODES: readonly ReceiptVatMode[] = ["none", "included", "exclude
 
 interface ParsedReceiptItem {
   ingredientId: string | null;
+  itemCode: string | null;
   itemName: string;
+  warranty: string | null;
   quantity: number;
   unit: string;
+  conversionFactor: number;
   unitPrice: number;
   discount: number;
   lineTotal: number;
@@ -36,6 +40,7 @@ interface ParsedReceiptPayload {
   vatMode: ReceiptVatMode;
   vatRate: number;
   note: string | null;
+  meta: ReceiptMeta | null;
   confirm: boolean;
   items: ParsedReceiptItem[];
 }
@@ -53,14 +58,54 @@ function getTodayBangkokDate(): string {
   }).format(new Date());
 }
 
-function generateReceiptNumber(): string {
-  const compact = getTodayBangkokDate().replace(/-/g, "");
-  const suffix = crypto.randomUUID().slice(0, 4).toUpperCase();
-  return `REC-${compact}-${suffix}`;
+function computeNextReceiptNumber(existingNumbers: string[]): string {
+  let maxSeq = 0;
+  for (const num of existingNumbers) {
+    const match = /^REC(\d+)$/i.exec(num.trim());
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxSeq) {
+        maxSeq = parsed;
+      }
+    }
+  }
+  const nextSeq = Math.max(maxSeq, existingNumbers.length) + 1;
+  return `REC${String(nextSeq).padStart(2, "0")}`;
 }
 
 function isVatMode(value: unknown): value is ReceiptVatMode {
   return typeof value === "string" && (VALID_VAT_MODES as readonly string[]).includes(value);
+}
+
+function optionalText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function optionalDate(value: unknown): string | null {
+  const raw = typeof value === "string" ? value.trim() : "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+}
+
+function parseReceiptMeta(raw: unknown): ReceiptMeta | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const meta: ReceiptMeta = {
+    warehouse: optionalText(obj.warehouse),
+    documentType: optionalText(obj.documentType),
+    contactName: optionalText(obj.contactName),
+    referenceDate: optionalDate(obj.referenceDate),
+    purpose: optionalText(obj.purpose),
+    supplierAddress: optionalText(obj.supplierAddress),
+    supplierPhone: optionalText(obj.supplierPhone),
+    projectName: optionalText(obj.projectName),
+    projectDetail: optionalText(obj.projectDetail),
+    paymentDueDate: optionalDate(obj.paymentDueDate),
+    deliveryDate: optionalDate(obj.deliveryDate),
+    deliveryAddress: optionalText(obj.deliveryAddress),
+    warrantyNote: optionalText(obj.warrantyNote),
+  };
+  const hasAnyValue = Object.values(meta).some((v) => v !== null);
+  return hasAnyValue ? meta : null;
 }
 
 function parseReceiptBody(body: unknown): { data?: ParsedReceiptPayload; error?: string } {
@@ -85,6 +130,7 @@ function parseReceiptBody(body: unknown): { data?: ParsedReceiptPayload; error?:
       ? rec.attachmentUrl.trim()
       : null;
   const note = typeof rec.note === "string" && rec.note.trim() ? rec.note.trim() : null;
+  const meta = parseReceiptMeta(rec.meta);
 
   const discount = Math.max(0, Math.round(Number(rec.discount ?? 0) || 0));
   const shippingCost = Math.max(0, Math.round(Number(rec.shippingCost ?? 0) || 0));
@@ -115,6 +161,9 @@ function parseReceiptBody(body: unknown): { data?: ParsedReceiptPayload; error?:
       return { error: "Item quantity must be greater than 0" };
     }
     const unit = typeof item.unit === "string" && item.unit.trim() ? item.unit.trim() : "pcs";
+    const rawFactor = Number(item.conversionFactor ?? 1);
+    const conversionFactor =
+      Number.isFinite(rawFactor) && rawFactor > 0 ? roundQty(rawFactor) : 1;
     const unitPrice = Math.max(0, Math.round(Number(item.unitPrice ?? 0) || 0));
     const itemDiscount = Math.max(0, Math.round(Number(item.discount ?? 0) || 0));
     const lineTotal = Math.max(0, Math.round(quantity * unitPrice) - itemDiscount);
@@ -122,6 +171,8 @@ function parseReceiptBody(body: unknown): { data?: ParsedReceiptPayload; error?:
       typeof item.ingredientId === "string" && item.ingredientId.trim()
         ? item.ingredientId.trim()
         : null;
+    const itemCode = optionalText(item.itemCode);
+    const warranty = optionalText(item.warranty);
     const lotNo =
       typeof item.lotNo === "string" && item.lotNo.trim() ? item.lotNo.trim() : null;
     const rawExpiry = typeof item.expiryDate === "string" ? item.expiryDate.trim() : "";
@@ -129,9 +180,12 @@ function parseReceiptBody(body: unknown): { data?: ParsedReceiptPayload; error?:
 
     items.push({
       ingredientId,
+      itemCode,
       itemName,
+      warranty,
       quantity: roundQty(quantity),
       unit,
+      conversionFactor,
       unitPrice,
       discount: itemDiscount,
       lineTotal,
@@ -153,6 +207,7 @@ function parseReceiptBody(body: unknown): { data?: ParsedReceiptPayload; error?:
       vatMode,
       vatRate,
       note,
+      meta,
       confirm,
       items,
     },
@@ -180,7 +235,14 @@ function computeTotals(payload: ParsedReceiptPayload) {
 async function applyStockInForReceipt(
   db: ReturnType<typeof getDb>,
   receiptNumber: string,
-  items: { ingredientId: string | null; quantity: number; lineTotal: number; lotNo: string | null }[],
+  items: {
+    ingredientId: string | null;
+    quantity: number;
+    unit: string;
+    conversionFactor: number;
+    lineTotal: number;
+    lotNo: string | null;
+  }[],
 ) {
   const now = new Date();
   for (const item of items) {
@@ -191,8 +253,10 @@ async function applyStockInForReceipt(
       .where(eq(ingredients.id, item.ingredientId));
     if (!ing) continue;
 
-    const nextStock = roundQty(ing.currentStock + item.quantity);
-    const batchUnitCost = item.quantity > 0 ? Math.round(item.lineTotal / item.quantity) : 0;
+    const factor = item.conversionFactor > 0 ? item.conversionFactor : 1;
+    const stockQty = roundQty(item.quantity * factor);
+    const nextStock = roundQty(ing.currentStock + stockQty);
+    const batchUnitCost = stockQty > 0 ? Math.round(item.lineTotal / stockQty) : 0;
     let nextCostPerUnit = ing.costPerUnit;
     if (batchUnitCost > 0) {
       if (ing.currentStock > 0 && ing.costPerUnit > 0 && nextStock > 0) {
@@ -213,14 +277,15 @@ async function applyStockInForReceipt(
       })
       .where(eq(ingredients.id, ing.id));
 
+    const packSuffix = factor !== 1 ? ` (${item.quantity} ${item.unit} × ${factor})` : "";
     const lotSuffix = item.lotNo ? ` · Lot ${item.lotNo}` : "";
     await db.insert(stockMovements).values({
       id: crypto.randomUUID(),
       ingredientId: ing.id,
       type: "in",
-      quantity: item.quantity,
+      quantity: stockQty,
       balanceAfter: nextStock,
-      note: `รับเข้า ${receiptNumber}${lotSuffix}`,
+      note: `รับเข้า ${receiptNumber}${packSuffix}${lotSuffix}`,
       createdAt: now,
     });
   }
@@ -229,7 +294,7 @@ async function applyStockInForReceipt(
 async function reverseStockInForReceipt(
   db: ReturnType<typeof getDb>,
   receiptNumber: string,
-  items: { ingredientId: string | null; quantity: number }[],
+  items: { ingredientId: string | null; quantity: number; conversionFactor: number }[],
 ) {
   const now = new Date();
   for (const item of items) {
@@ -240,7 +305,9 @@ async function reverseStockInForReceipt(
       .where(eq(ingredients.id, item.ingredientId));
     if (!ing) continue;
 
-    const nextStock = roundQty(Math.max(0, ing.currentStock - item.quantity));
+    const factor = item.conversionFactor > 0 ? item.conversionFactor : 1;
+    const stockQty = roundQty(item.quantity * factor);
+    const nextStock = roundQty(Math.max(0, ing.currentStock - stockQty));
     await db
       .update(ingredients)
       .set({
@@ -253,7 +320,7 @@ async function reverseStockInForReceipt(
       id: crypto.randomUUID(),
       ingredientId: ing.id,
       type: "out",
-      quantity: item.quantity,
+      quantity: stockQty,
       balanceAfter: nextStock,
       note: `ยกเลิกใบรับเข้า ${receiptNumber}`,
       createdAt: now,
@@ -462,7 +529,12 @@ export const receivingRoute = new Hono<{ Bindings: Env }>()
     try {
       const db = getDb(c.env);
       const id = crypto.randomUUID();
-      const receiptNumber = generateReceiptNumber();
+      const existingRows = await db
+        .select({ receiptNumber: stockReceipts.receiptNumber })
+        .from(stockReceipts);
+      const receiptNumber = computeNextReceiptNumber(
+        existingRows.map((row) => row.receiptNumber),
+      );
       const now = new Date();
       const status = payload.confirm ? "confirmed" : "draft";
 
@@ -485,6 +557,7 @@ export const receivingRoute = new Hono<{ Bindings: Env }>()
           vatAmount,
           grandTotal,
           note: payload.note,
+          meta: payload.meta,
           confirmedAt: payload.confirm ? now : null,
           createdAt: now,
           updatedAt: now,
@@ -495,9 +568,12 @@ export const receivingRoute = new Hono<{ Bindings: Env }>()
         id: crypto.randomUUID(),
         receiptId: id,
         ingredientId: item.ingredientId,
+        itemCode: item.itemCode,
         itemName: item.itemName,
+        warranty: item.warranty,
         quantity: item.quantity,
         unit: item.unit,
+        conversionFactor: item.conversionFactor,
         unitPrice: item.unitPrice,
         discount: item.discount,
         lineTotal: item.lineTotal,
@@ -587,6 +663,7 @@ export const receivingRoute = new Hono<{ Bindings: Env }>()
           vatAmount,
           grandTotal,
           note: payload.note,
+          meta: payload.meta,
           confirmedAt: payload.confirm ? now : null,
           updatedAt: now,
         })
@@ -599,9 +676,12 @@ export const receivingRoute = new Hono<{ Bindings: Env }>()
         id: crypto.randomUUID(),
         receiptId: id,
         ingredientId: item.ingredientId,
+        itemCode: item.itemCode,
         itemName: item.itemName,
+        warranty: item.warranty,
         quantity: item.quantity,
         unit: item.unit,
+        conversionFactor: item.conversionFactor,
         unitPrice: item.unitPrice,
         discount: item.discount,
         lineTotal: item.lineTotal,

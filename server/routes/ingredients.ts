@@ -300,6 +300,42 @@ export const ingredientsRoute = new Hono<{ Bindings: Env }>()
       return c.json({ error: "Failed to delete ingredient" }, 500);
     }
   })
+  .get("/movements", async (c) => {
+    const rawType = c.req.query("type")?.trim();
+    const type = rawType === "in" || rawType === "out" || rawType === "adjust" ? rawType : null;
+
+    try {
+      const db = getDb(c.env);
+      const query = db
+        .select({
+          id: stockMovements.id,
+          ingredientId: stockMovements.ingredientId,
+          ingredientName: ingredients.name,
+          unit: ingredients.unit,
+          type: stockMovements.type,
+          quantity: stockMovements.quantity,
+          balanceAfter: stockMovements.balanceAfter,
+          note: stockMovements.note,
+          createdAt: stockMovements.createdAt,
+        })
+        .from(stockMovements)
+        .innerJoin(ingredients, eq(stockMovements.ingredientId, ingredients.id))
+        .orderBy(desc(stockMovements.createdAt))
+        .limit(500);
+      const rows = type
+        ? await query.where(eq(stockMovements.type, type))
+        : await query;
+      return c.json({ movements: rows });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          message: "failed to list stock movement ledger",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return c.json({ error: "Failed to load stock movements" }, 500);
+    }
+  })
   .get("/:id/movements", async (c) => {
     const id = c.req.param("id")?.trim();
     if (!id) {
